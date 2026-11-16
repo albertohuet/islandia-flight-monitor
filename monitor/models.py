@@ -38,6 +38,7 @@ class Offer:
     obs: str = ""
     cabine_mista: bool = False
     executiva: bool = False
+    paradas: list[tuple[str, int]] = field(default_factory=list)  # (cidade, minutos)
 
 
 @dataclass
@@ -49,6 +50,9 @@ class Result:
     fonte: str
     link: str
     obs: str = ""
+    volta: Offer | None = None      # preenchido só para as mais baratas (detalhes)
+    preco_confirmado: int | None = None  # total depois de escolher ida+volta
+    link_volta: str = ""
 
     @property
     def preco(self) -> int | None:

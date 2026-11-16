@@ -97,3 +97,31 @@ def test_linhas_da_planilha():
     assert vazio[7] == "" and vazio[8] == ""
     f = combos_rows([_res(1).combo])[0]
     assert f[6].startswith("=IF(COUNTIFS('Preços'!$B:$B;A2;") and f[7].startswith("=COUNTIFS(")
+
+
+VOLTA = json.loads((Path(__file__).parent / "fixtures/gru_kef_volta_2027-09-24_2a.json").read_text())
+
+
+def test_paradas_com_cidade_e_tempo():
+    o = parse_label(LABELS[1])
+    assert o.paradas == [("Toronto", 13 * 60 + 50), ("Montreal", 69)]
+    assert parse_label(LABELS[0]).paradas == [("Montreal", 16 * 60 + 50)]
+
+
+def test_volta_real():
+    v = best_offer(parse_labels(VOLTA), 2)
+    assert v.preco_total == 11894 and v.duracao_ida_min == 27 * 60 + 35
+    assert v.paradas == [("Montreal", 12 * 60 + 15)]
+
+
+def test_resumo_mostra_ida_volta_e_escalas():
+    from monitor.alerts import trecho
+    r = _res(11777)
+    r.offer = parse_label(LABELS[0])
+    r.volta = best_offer(parse_labels(VOLTA), 2)
+    r.preco_confirmado = r.volta.preco_total
+    msg = resumo([r], [], [2], {"ok": 1, "total": 1, "minutos": 1})
+    assert "R$ 11.894" in msg and "R$ 5.947/pessoa" in msg
+    assert "Ida: 32h · Air Canada · 1 escala: Montreal (16h50)" in msg
+    assert "Volta: 27h35 · Air Canada · 1 escala: Montreal (12h15)" in msg
+    assert trecho(parse_label("Preço total a partir de 9500 Reais brasileiros, ida e volta. Voo direto da Icelandair. Duração total: 10h 5 min.")) == "10h05 · Icelandair · direto"

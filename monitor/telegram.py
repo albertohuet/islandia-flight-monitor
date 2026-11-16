@@ -22,18 +22,20 @@ def _chunks(text: str) -> list[str]:
 
 def send(text: str) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID")
-    if not token or not chat:
+    # vários destinos separados por vírgula (pessoas e/ou grupos)
+    chats = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
+    if not token or not chats:
         print("[telegram] sem token/chat_id — mensagem não enviada:\n" + text)
         return False
     ok = True
-    for part in _chunks(text):
-        r = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat, "text": part, "parse_mode": "HTML", "disable_web_page_preview": True},
-            timeout=30,
-        )
-        if r.status_code != 200:
-            print(f"[telegram] erro {r.status_code}: {r.text[:200]}")
-            ok = False
+    for chat in chats:
+        for part in _chunks(text):
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": chat, "text": part, "parse_mode": "HTML", "disable_web_page_preview": True},
+                timeout=30,
+            )
+            if r.status_code != 200:
+                print(f"[telegram] erro {r.status_code} para {chat}: {r.text[:200]}")
+                ok = False
     return ok

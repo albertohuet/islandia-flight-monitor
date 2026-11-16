@@ -13,6 +13,9 @@ from .models import Offer
 _PRICE = re.compile(r"(?:Preço total a partir de|A partir de)\s+([\d.]+)\s+Reais", re.I)
 _AIRLINES = re.compile(r"Voo (?:direto )?da (.+?)(?: com (\d+) paradas?| sem escalas|\.)", re.I)
 _DIRECT = re.compile(r"\b(Voo direto|sem escalas|direto)\b", re.I)
+_STOP = re.compile(
+    r"Parada \(\d+ de \d+\) de\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*min)?\s+no aeroporto (.+?), em\s*([^.]+)\.", re.I
+)
 _DURATION = re.compile(r"Duração total:\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*min)?", re.I)
 
 
@@ -48,6 +51,10 @@ def parse_label(label: str) -> Offer | None:
     if d and (d.group(1) or d.group(2)):
         dur = int(d.group(1) or 0) * 60 + int(d.group(2) or 0)
 
+    paradas = []
+    for h, mi, aeroporto, cidade in _STOP.findall(label):
+        paradas.append(((cidade or aeroporto).strip(), int(h or 0) * 60 + int(mi or 0)))
+
     executiva = bool(re.search(r"Classe executiva|Primeira classe", label, re.I))
     mista = "+" in label and bool(re.search(r"Econômica premium \+|\+ Econômica", label))
     return Offer(
@@ -57,6 +64,7 @@ def parse_label(label: str) -> Offer | None:
         duracao_ida_min=dur,
         cabine_mista=mista,
         executiva=executiva,
+        paradas=paradas,
     )
 
 
@@ -80,7 +88,7 @@ def best_offer(offers: list[Offer], max_escalas: int, classe: str = "economy") -
         ok = [o for o in ok if not o.executiva]
     if not ok:
         return None
-    best = min(ok, key=lambda o: o.preco_total)
+    best = min(ok, key=lambda o: (o.preco_total, o.duracao_ida_min or 10**6))
     if best.cabine_mista:
         best.obs = "cabine mista (parte em econômica premium)"
     return best

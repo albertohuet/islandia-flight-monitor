@@ -79,11 +79,13 @@ def main(argv=None) -> int:
     ap.add_argument("--volta", help="só esta data de volta (AAAA-MM-DD)")
     ap.add_argument("--limite", type=int, help="no máximo N buscas")
     ap.add_argument("--dry-run", action="store_true", help="não grava na planilha nem manda Telegram")
+    ap.add_argument("--sem-planilha", action="store_true", help="busca e manda Telegram, mas não grava (testes)")
     ap.add_argument("--sem-pausa", action="store_true", help="pausa curta (só para testes locais)")
     ap.add_argument("--mostrar-navegador", action="store_true")
     args = ap.parse_args(argv)
 
     t0 = time.time()
+    grava = not (args.dry_run or args.sem_planilha)
     coletado = datetime.now(TZ)
     try:
         sh = sheet.open_sheet()
@@ -98,7 +100,7 @@ def main(argv=None) -> int:
             combos = combos[: args.limite]
         print(f"{len(combos)} buscas nesta rodada")
 
-        if not filtrado and not args.dry_run and sheet.sync_combinacoes(sh, gerar_combos(cfg)):
+        if not filtrado and grava and sheet.sync_combinacoes(sh, gerar_combos(cfg)):
             print("aba Combinações regerada (Config mudou)")
 
         minimos = sheet.read_minimos(sh)
@@ -118,13 +120,30 @@ def main(argv=None) -> int:
                 pendentes.append(res)
                 print(f"[{i}/{len(combos)}] {combo.label()}: "
                       f"{res.preco if res.preco is not None else '—'} {res.fonte} {res.obs}", flush=True)
-                if len(pendentes) >= LOTE and not args.dry_run:
+                if len(pendentes) >= LOTE and grava:
                     sheet.append_results(sh, pendentes, coletado)
                     pendentes = []
                 if i < len(combos):
                     time.sleep(random.uniform(1, 2) if args.sem_pausa else random.uniform(6, 12))
-        if pendentes and not args.dry_run:
-            sheet.append_results(sh, pendentes, coletado)
+            if pendentes and grava:
+                sheet.append_results(sh, pendentes, coletado)
+                pendentes = []
+
+            # Detalhes (voo de volta) só das 3 mais baratas de cada cenário
+            if not estado["bloqueado"]:
+                for r in alerts.top(results, cfg.adultos, 3):
+                    if r.fonte != "google-flights":
+                        continue
+                    time.sleep(random.uniform(1, 2) if args.sem_pausa else random.uniform(6, 12))
+                    try:
+                        voltas, link, ida2 = browser.detalhar(r.combo, r.offer, cfg.max_escalas, cfg.classe)
+                        v = best_offer(voltas, cfg.max_escalas, cfg.classe)
+                        if v:
+                            r.offer, r.volta, r.preco_confirmado, r.link_volta = ida2, v, v.preco_total, link
+                        print(f"[detalhe] {r.combo.label()}: volta "
+                              f"{v.duracao_ida_min if v else '—'} min, total {r.preco_confirmado}", flush=True)
+                    except Exception as e:
+                        print(f"[detalhe] {r.combo.label()}: {_curto(e)}", flush=True)
 
         ok = sum(1 for r in results if r.preco is not None)
         stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
@@ -138,6 +157,7 @@ def main(argv=None) -> int:
         if args.dry_run:
             print("\n--- mensagem (dry-run) ---\n" + msg)
         else:
+            print("\n--- mensagem enviada ---\n" + msg, flush=True)
             telegram.send(msg)
         return 0 if ok else 1
     except Exception as e:

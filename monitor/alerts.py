@@ -10,6 +10,34 @@ def _brl(v: float) -> str:
     return "R$ " + f"{v:,.0f}".replace(",", ".")
 
 
+def _dur(minutos: int | None) -> str:
+    if not minutos:
+        return "?"
+    h, m = divmod(minutos, 60)
+    return f"{h}h{m:02d}" if m else f"{h}h"
+
+
+def trecho(o) -> str:
+    """'32h · Air Canada · 1 escala: Montreal (16h50)'"""
+    comp = ", ".join(o.companhias) or "?"
+    if o.escalas_ida == 0:
+        esc = "direto"
+    else:
+        det = ", ".join(f"{escape(c)} ({_dur(m)})" for c, m in o.paradas)
+        esc = f"{o.escalas_ida} escala{'s' if o.escalas_ida > 1 else ''}" + (f": {det}" if det else "")
+    return f"{_dur(o.duracao_ida_min)} · {escape(comp)} · {esc}"
+
+
+def top(results: list[Result], cenarios: list[int], n: int = 3) -> list[Result]:
+    """As n mais baratas de cada cenário (nº de adultos)."""
+    out = []
+    for ad in cenarios:
+        validos = sorted((r for r in results if r.combo.adultos == ad and r.preco is not None),
+                         key=lambda r: r.preco)
+        out.extend(validos[:n])
+    return out
+
+
 def alertas(results: list[Result], minimos_antes: dict[tuple, float], alvo: dict[int, float]) -> list[str]:
     """Uma linha de texto por alerta.
 
@@ -43,19 +71,23 @@ def resumo(results: list[Result], alerta_linhas: list[str], cenarios: list[int],
         partes.append("\n🔔 <b>Alertas</b>")
         partes.extend(alerta_linhas)
     for n in cenarios:
-        validos = sorted((r for r in results if r.combo.adultos == n and r.preco is not None), key=lambda r: r.preco)
+        validos = [r for r in top(results, [n], 3)]
         partes.append(f"\n<b>Top 3 — {n} adultos</b>")
         if not validos:
             partes.append("sem preços nesta rodada")
             continue
-        for i, r in enumerate(validos[:3], 1):
-            comp = ", ".join(r.offer.companhias) or "?"
+        for i, r in enumerate(validos, 1):
+            preco = r.preco_confirmado or r.preco
             partes.append(
-                f"{i}. {r.combo.origem} {r.combo.ida:%d/%m}–{r.combo.volta:%d/%m}: "
-                f"<b>{_brl(r.preco)}</b> ({_brl(r.preco / n)}/pessoa) · {escape(comp)} · "
-                f"{r.offer.escalas_ida} esc. "
-                f'<a href="{escape(r.link)}">ver</a>'
+                f"\n{i}. <b>{r.combo.origem} {r.combo.ida:%d/%m}–{r.combo.volta:%d/%m}</b> "
+                f"({r.combo.dias} dias): <b>{_brl(preco)}</b> ({_brl(preco / n)}/pessoa)"
             )
+            partes.append(f"🛫 Ida: {trecho(r.offer)}")
+            if r.volta:
+                partes.append(f"🛬 Volta: {trecho(r.volta)}")
+            else:
+                partes.append("🛬 Volta: detalhes indisponíveis hoje")
+            partes.append(f'<a href="{escape(r.link_volta or r.link)}">ver no Google Flights</a>')
     partes.append(
         f"\n{stats['ok']}/{stats['total']} buscas com preço"
         + (f" · {stats['serpapi']} via SerpApi" if stats.get("serpapi") else "")

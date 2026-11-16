@@ -15,7 +15,7 @@ import time
 from fast_flights import FlightQuery, Passengers, create_query
 
 from .models import Combo, Offer
-from .parse import parse_labels
+from .parse import parse_label, parse_labels
 
 LABEL_SELECTOR = '[aria-label^="Preço total a partir de"], [aria-label^="A partir de"]'
 NO_RESULTS_RE = re.compile(r"Nenhum resultado|Não há voos|Nenhum voo encontrado", re.I)
@@ -127,5 +127,50 @@ class GoogleBrowser:
             if not offers:
                 raise NoResults("página sem preços legíveis")
             return offers
+        finally:
+            page.close()
+
+    def detalhar(self, c: Combo, ida: Offer, max_escalas: int, seat: str = "economy"):
+        """Abre a busca, escolhe o voo de ida `ida` e lê a lista de VOLTA.
+
+        Devolve (offers_volta, link, ida_escolhida) — o link já abre na escolha da volta.
+        O preço de cada volta é o TOTAL confirmado do par ida+volta.
+        """
+        page = self._ctx.new_page()
+        try:
+            page.goto(search_url(c, seat), wait_until="domcontentloaded", timeout=self.timeout_ms)
+            self._handle_consent(page)
+            page.wait_for_selector(LABEL_SELECTOR, timeout=self.timeout_ms)
+            page.wait_for_timeout(1500)
+            labels = page.eval_on_selector_all(
+                LABEL_SELECTOR, "els => els.map(e => e.getAttribute('aria-label'))"
+            )
+            # Reencontra a mesma ida (companhia + duração + escalas; o preço pode
+            # ter oscilado desde a 1ª busca). Se sumiu, usa a ida mais barata válida.
+            parsed = [(i, parse_label(lab)) for i, lab in enumerate(labels)]
+            parsed = [(i, o) for i, o in parsed if o and o.escalas_ida <= max_escalas and not o.executiva]
+            if not parsed:
+                raise NoResults("nenhuma ida válida na página")
+            mesmos = [(i, o) for i, o in parsed if o.companhias == ida.companhias
+                      and o.duracao_ida_min == ida.duracao_ida_min and o.escalas_ida == ida.escalas_ida]
+            alvo, ida_escolhida = min(mesmos or parsed, key=lambda t: t[1].preco_total)
+            url_antes = page.url
+            # o card tem uma camada por cima que intercepta o clique do mouse
+            page.evaluate(
+                "([sel, i]) => document.querySelectorAll(sel)[i].click()", [LABEL_SELECTOR, alvo]
+            )
+            deadline = time.time() + self.timeout_ms / 1000
+            while time.time() < deadline:
+                page.wait_for_timeout(1000)
+                if page.url != url_antes and "Voos de volta" in page.inner_text("body") \
+                        and page.locator(LABEL_SELECTOR).count():
+                    page.wait_for_timeout(1500)
+                    break
+            else:
+                raise TimeoutError("lista de volta não carregou")
+            labels = page.eval_on_selector_all(
+                LABEL_SELECTOR, "els => els.map(e => e.getAttribute('aria-label'))"
+            )
+            return parse_labels(labels), page.url, ida_escolhida
         finally:
             page.close()
