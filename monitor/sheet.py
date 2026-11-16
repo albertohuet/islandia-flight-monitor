@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 
 import gspread
@@ -96,10 +97,24 @@ def append_results(sh, results: list[Result], coletado: datetime) -> None:
     if not results:
         return
     rows = [result_row(r, coletado) for r in results]
-    sh.worksheet(ABA_PRECOS).append_rows(
+    ws = sh.worksheet(ABA_PRECOS)
+    resp = ws.append_rows(
         rows, value_input_option=ValueInputOption.user_entered, insert_data_option="INSERT_ROWS",
         table_range="A1",
     )
+    rng = (resp or {}).get("updates", {}).get("updatedRange", "")
+    m = re.search(r"![A-Z]+(\d+):[A-Z]+(\d+)", rng)
+    if m:
+        formatar_precos(ws, int(m.group(1)), int(m.group(2)))
+
+
+def formatar_precos(ws, ini: int, fim: int) -> None:
+    """Datas como data e preço como R$ (o valor gravado já é número/data)."""
+    ws.batch_format([
+        {"range": f"A{ini}:A{fim}", "format": {"numberFormat": {"type": "DATE_TIME", "pattern": "dd/mm/yyyy hh:mm"}}},
+        {"range": f"D{ini}:E{fim}", "format": {"numberFormat": {"type": "DATE", "pattern": "ddd dd/mm/yyyy"}}},
+        {"range": f"H{ini}:H{fim}", "format": {"numberFormat": {"type": "CURRENCY", "pattern": "\"R$\" #,##0"}}},
+    ])
 
 
 def combos_rows(combos: list[Combo]) -> list[list]:
