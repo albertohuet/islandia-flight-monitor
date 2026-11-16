@@ -1,0 +1,151 @@
+"""Rodada diária: lê Config, busca cada combinação, grava na planilha, avisa no Telegram.
+
+Uso:
+  python -m monitor.run                       # rodada completa
+  python -m monitor.run --ida 2027-09-13 --volta 2027-09-24   # só essas datas (teste)
+  python -m monitor.run --limite 3 --dry-run  # não grava nem manda Telegram
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import random
+import sys
+import time
+import traceback
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from . import alerts, serpapi_source, sheet, telegram
+from .config import gerar_combos, parse_config
+from .google_browser import Blocked, GoogleBrowser, NoResults, search_url
+from .models import Result
+from .parse import best_offer
+
+TZ = ZoneInfo("America/Fortaleza")
+LOTE = 10  # grava na planilha a cada 10 buscas (não perde tudo se a rodada cair)
+
+
+def _curto(e: Exception) -> str:
+    return f"{type(e).__name__}: {str(e).splitlines()[0][:120]}" if str(e) else type(e).__name__
+
+
+def buscar(combo, cfg, browser, estado, serp_key, contador) -> Result:
+    link = search_url(combo, cfg.classe)
+    erros = []
+
+    if not estado["bloqueado"]:
+        for tentativa in (1, 2):
+            try:
+                offers = browser.search(combo, cfg.classe)
+                best = best_offer(offers, cfg.max_escalas, cfg.classe)
+                if best is None:
+                    return Result(combo, None, "google-flights", link, f"sem opção com até {cfg.max_escalas} escalas")
+                return Result(combo, best, "google-flights", link)
+            except NoResults as e:
+                return Result(combo, None, "google-flights", link, f"sem opção ({e})")
+            except Blocked as e:
+                estado["bloqueado"] = True
+                estado["bloqueadas"] += 1
+                erros.append("Google bloqueou")
+                break
+            except Exception as e:
+                erros.append(f"tentativa {tentativa}: {_curto(e)}")
+    else:
+        estado["bloqueadas"] += 1
+        erros.append("Google bloqueado nesta rodada")
+
+    # Reserva: SerpApi
+    if not serp_key:
+        return Result(combo, None, "google-flights", link, "; ".join(erros + ["SerpApi sem chave"]))
+    if contador is not None and not contador.disponivel:
+        return Result(combo, None, "google-flights", link, "; ".join(erros + ["limite mensal do SerpApi atingido"]))
+    try:
+        if contador is not None:
+            contador.registrar()
+        estado["serpapi"] += 1
+        offers = serpapi_source.search(combo, serp_key, cfg.classe)
+        best = best_offer(offers, cfg.max_escalas, cfg.classe)
+        if best is None:
+            return Result(combo, None, "serpapi", link, f"sem opção com até {cfg.max_escalas} escalas")
+        return Result(combo, best, "serpapi", link, "; ".join(erros))
+    except Exception as e:
+        return Result(combo, None, "serpapi", link, "; ".join(erros + [f"SerpApi: {_curto(e)}"]))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ida", help="só esta data de ida (AAAA-MM-DD)")
+    ap.add_argument("--volta", help="só esta data de volta (AAAA-MM-DD)")
+    ap.add_argument("--limite", type=int, help="no máximo N buscas")
+    ap.add_argument("--dry-run", action="store_true", help="não grava na planilha nem manda Telegram")
+    ap.add_argument("--sem-pausa", action="store_true", help="pausa curta (só para testes locais)")
+    ap.add_argument("--mostrar-navegador", action="store_true")
+    args = ap.parse_args(argv)
+
+    t0 = time.time()
+    coletado = datetime.now(TZ)
+    try:
+        sh = sheet.open_sheet()
+        cfg = parse_config(sheet.read_config_rows(sh))
+        combos = gerar_combos(cfg)
+        filtrado = bool(args.ida or args.volta or args.limite)
+        if args.ida:
+            combos = [c for c in combos if c.ida == date.fromisoformat(args.ida)]
+        if args.volta:
+            combos = [c for c in combos if c.volta == date.fromisoformat(args.volta)]
+        if args.limite:
+            combos = combos[: args.limite]
+        print(f"{len(combos)} buscas nesta rodada")
+
+        if not filtrado and not args.dry_run and sheet.sync_combinacoes(sh, gerar_combos(cfg)):
+            print("aba Combinações regerada (Config mudou)")
+
+        minimos = sheet.read_minimos(sh)
+        serp_key = os.environ.get("SERPAPI_KEY", "").strip()
+        contador = sheet.SerpApiCounter(sh) if serp_key and not args.dry_run else None
+        estado = {"bloqueado": False, "bloqueadas": 0, "serpapi": 0}
+
+        results: list[Result] = []
+        pendentes: list[Result] = []
+        with GoogleBrowser(headless=not args.mostrar_navegador) as browser:
+            for i, combo in enumerate(combos, 1):
+                try:
+                    res = buscar(combo, cfg, browser, estado, serp_key, contador)
+                except Exception as e:  # nunca derruba a rodada
+                    res = Result(combo, None, "erro", search_url(combo), _curto(e))
+                results.append(res)
+                pendentes.append(res)
+                print(f"[{i}/{len(combos)}] {combo.label()}: "
+                      f"{res.preco if res.preco is not None else '—'} {res.fonte} {res.obs}", flush=True)
+                if len(pendentes) >= LOTE and not args.dry_run:
+                    sheet.append_results(sh, pendentes, coletado)
+                    pendentes = []
+                if i < len(combos):
+                    time.sleep(random.uniform(1, 2) if args.sem_pausa else random.uniform(6, 12))
+        if pendentes and not args.dry_run:
+            sheet.append_results(sh, pendentes, coletado)
+
+        ok = sum(1 for r in results if r.preco is not None)
+        stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
+                 "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60}
+        linhas = alerts.alertas(results, minimos, cfg.preco_alvo)
+        msg = alerts.resumo(results, linhas, cfg.adultos, stats)
+        if ok == 0 and results:
+            motivos = sorted({r.obs for r in results if r.obs})[:3]
+            msg = ("❌ <b>Islândia: a rodada de hoje não conseguiu nenhum preço.</b>\n"
+                   + "\n".join(f"• {m}" for m in motivos) + "\n\n" + msg)
+        if args.dry_run:
+            print("\n--- mensagem (dry-run) ---\n" + msg)
+        else:
+            telegram.send(msg)
+        return 0 if ok else 1
+    except Exception as e:
+        traceback.print_exc()
+        if not args.dry_run:
+            telegram.send(f"❌ <b>Islândia: a rodada falhou</b>\n{_curto(e)}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

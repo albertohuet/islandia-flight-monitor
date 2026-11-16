@@ -1,0 +1,7 @@
+fast-flights==3.1.0
+typing_extensions==4.16.0
+gspread==6.2.1
+google-auth==2.62.2
+requests==2.34.2
+playwright==1.65.2
+pytest==9.2.0

@@ -1,0 +1,99 @@
+import json
+from datetime import date
+from pathlib import Path
+
+from monitor.alerts import alertas, resumo
+from monitor.config import gerar_combos, parse_config
+from monitor.models import Combo, Offer, Result
+from monitor.parse import best_offer, parse_label, parse_labels
+from monitor.sheet import combos_rows, result_row
+
+CONFIG_ROWS = [
+    ["Parâmetro", "Valor", "O que significa"],
+    ["origens", "FOR,GRU"], ["destino", "KEF"],
+    ["ida_inicio", "2027-09-13"], ["ida_fim", "2027-09-25"],
+    ["duracoes_dias", "10,11"], ["adultos", "2,4"],
+    ["moeda", "BRL"], ["classe", "economy"], ["max_escalas", 2],
+    ["preco_alvo_2_adultos", ""], ["preco_alvo_4_adultos", "30.000"],
+]
+LABELS = json.loads((Path(__file__).parent / "fixtures/gru_kef_2027-09-13_2a.json").read_text())
+
+
+def test_config_e_104_combos():
+    cfg = parse_config(CONFIG_ROWS)
+    assert cfg.origens == ["FOR", "GRU"] and cfg.adultos == [2, 4] and cfg.duracoes == [10, 11]
+    assert cfg.preco_alvo == {4: 30000.0}
+    combos = gerar_combos(cfg)
+    assert len(combos) == 104
+    # mesma ordem da aba Combinações: FOR 13/09 10d 2a, 4a, 11d 2a ...
+    assert combos[0] == Combo("FOR", "KEF", date(2027, 9, 13), date(2027, 9, 23), 2)
+    assert combos[1].adultos == 4 and combos[2].volta == date(2027, 9, 24)
+    assert combos[-1] == Combo("GRU", "KEF", date(2027, 9, 25), date(2027, 10, 6), 4)
+
+
+def test_config_datas_como_serial_do_sheets():
+    rows = [r[:] for r in CONFIG_ROWS]
+    rows[3] = ["ida_inicio", 46643]  # 13/09/2027 como número de série
+    assert parse_config(rows).ida_inicio == date(2027, 9, 13)
+
+
+def test_parse_label_real():
+    o = parse_label(LABELS[0])
+    assert o.preco_total == 11827 and o.companhias == ["Air Canada"]
+    assert o.escalas_ida == 1 and o.duracao_ida_min == 32 * 60
+    o2 = parse_label(LABELS[2])
+    assert o2.companhias == ["Air France", "Icelandair"] and o2.duracao_ida_min == 17 * 60
+    assert parse_label(LABELS[1]).duracao_ida_min == 31 * 60 + 25
+    assert parse_label(LABELS[3]).cabine_mista
+    assert parse_label(LABELS[4]).executiva
+
+
+def test_parse_voo_direto():
+    o = parse_label("Preço total a partir de 9.500 Reais brasileiros, ida e volta. Voo direto da Icelandair. Duração total: 10h 5 min. Selecionar voo")
+    assert o.preco_total == 9500 and o.escalas_ida == 0 and o.companhias == ["Icelandair"]
+
+
+def test_best_offer_respeita_escalas():
+    offers = parse_labels(LABELS + LABELS)  # duplicados são ignorados
+    assert len(offers) == 5
+    assert best_offer(offers, 2).preco_total == 11827
+    assert best_offer(offers, 1).preco_total == 11827
+    assert best_offer(offers, 0) is None
+
+
+def _res(preco, adultos=2, origem="GRU"):
+    c = Combo(origem, "KEF", date(2027, 9, 13), date(2027, 9, 24), adultos)
+    return Result(c, Offer(preco, ["Air Canada"], 1, 1920) if preco else None, "google-flights", "https://x")
+
+
+def test_alertas_novo_minimo_e_alvo():
+    r = _res(11000)
+    # primeira coleta: sem mínimo anterior -> sem alerta
+    assert alertas([r], {}, {}) == []
+    # abaixo do mínimo anterior -> alerta
+    assert "novo menor preço" in alertas([r], {r.combo.key: 12000}, {})[0]
+    # igual ao mínimo -> não alerta
+    assert alertas([r], {r.combo.key: 11000}, {}) == []
+    # abaixo do alvo
+    assert "abaixo do alvo" in alertas([r], {}, {2: 12000})[0]
+    # sem preço nunca alerta
+    assert alertas([_res(None)], {}, {2: 99999}) == []
+
+
+def test_resumo_top3_por_cenario():
+    rs = [_res(p) for p in (15000, 11000, 13000, 20000)] + [_res(30000, 4)]
+    msg = resumo(rs, [], [2, 4], {"ok": 5, "total": 6, "serpapi": 0, "bloqueadas": 0, "minutos": 3})
+    assert msg.index("R$ 11.000") < msg.index("R$ 13.000") < msg.index("R$ 15.000")
+    assert "R$ 20.000" not in msg
+    assert "R$ 5.500/pessoa" in msg and "R$ 7.500/pessoa" in msg
+
+
+def test_linhas_da_planilha():
+    from datetime import datetime
+    row = result_row(_res(11827), datetime(2026, 11, 16, 9, 5))
+    assert row[:8] == ["2026-11-16 09:05", "GRU", "KEF", "2027-09-13", "2027-09-24", 11, 2, 11827]
+    assert row[9] == 1 and row[10] == 32.0 and len(row) == 14
+    vazio = result_row(_res(None), datetime(2026, 11, 16, 9, 5))
+    assert vazio[7] == "" and vazio[8] == ""
+    f = combos_rows([_res(1).combo])[0]
+    assert f[6].startswith("=IF(COUNTIFS('Preços'!$B:$B;A2;") and f[7].startswith("=COUNTIFS(")
