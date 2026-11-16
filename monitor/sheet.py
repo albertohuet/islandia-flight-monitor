@@ -34,8 +34,13 @@ def _serial_to_date(v) -> date | None:
 
 
 def open_sheet() -> gspread.Spreadsheet:
-    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
-    gc = gspread.service_account_from_dict(info)
+    """Credencial: GOOGLE_SERVICE_ACCOUNT_FILE (caminho do .json, uso no Mac)
+    ou GOOGLE_SERVICE_ACCOUNT_JSON (conteúdo do .json, uso em CI)."""
+    path = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE")
+    if path:
+        gc = gspread.service_account(filename=os.path.expanduser(path))
+    else:
+        gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))
     return gc.open_by_key(os.environ["SHEET_ID"])
 
 

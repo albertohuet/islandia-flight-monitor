@@ -20,7 +20,20 @@ invisível *antigo* do Chromium é reconhecido pelo Google (responde "erro 13");
 o modo *novo* (`channel="chromium"`) com identidade de Chrome comum funciona.
 O fast-flights continua sendo usado só para montar o link da busca.
 
-## Rodar localmente
+## Onde roda: no Mac do Alberto (não no GitHub Actions)
+Testado em 16/11/2026: dos servidores do GitHub o Google não entrega os voos
+(0/4 invisível, 2/4 visível com xvfb). Da internet de casa: 8/8.
+Por isso a rodada diária é um agendamento do macOS (LaunchAgent), às 9h.
+Se o Mac estiver dormindo às 9h, roda quando ele acordar.
+
+- Script: `run.sh` (carrega `.env`, roda 1×/dia, log em `logs/rodada-AAAA-MM-DD.log`)
+- Agendador: `deploy/com.alberto.islandia-flight-monitor.plist` → copiado para `~/Library/LaunchAgents/`
+- Chaves: `.env` e `service-account.json` só no Mac (fora do git, permissão 600)
+- Rodar na hora: `./run.sh --forcar`
+- Desligar: `launchctl bootout gui/$(id -u)/com.alberto.islandia-flight-monitor`
+- O workflow `diagnostico.yml` (só busca, sem planilha) fica para testar de novo o GitHub no futuro.
+
+## Rodar localmente (desenvolvimento)
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m playwright install chromium
@@ -29,6 +42,6 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m monitor.run --ida 2027-09-13 --volta 2027-09-24 --dry-run
 ```
 
-## Segredos (GitHub → Settings → Secrets → Actions)
-`GOOGLE_SERVICE_ACCOUNT_JSON`, `SHEET_ID`, `SERPAPI_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-Nenhuma credencial no código, no repositório ou na planilha.
+## Chaves
+`GOOGLE_SERVICE_ACCOUNT_FILE` (ou `_JSON`), `SHEET_ID`, `SERPAPI_KEY` (opcional), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+— no arquivo `.env` do Mac. Nenhuma credencial no código, no repositório ou na planilha.

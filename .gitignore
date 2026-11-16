@@ -5,3 +5,4 @@ scratch/
 *.json.key
 service-account*.json
 .env
+logs/

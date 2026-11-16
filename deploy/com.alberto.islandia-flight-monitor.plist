@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.alberto.islandia-flight-monitor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/albertohuet/islandia-flight-monitor/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/albertohuet/islandia-flight-monitor</string>
+  <!-- Todo dia às 9h. Se o Mac estiver dormindo, roda quando acordar. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/albertohuet/islandia-flight-monitor/logs/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/albertohuet/islandia-flight-monitor/logs/launchd.log</string>
+</dict>
+</plist>
