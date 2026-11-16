@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+from pathlib import Path
 
 import requests
 
@@ -35,7 +37,26 @@ def send(text: str) -> bool:
                 json={"chat_id": chat, "text": part, "parse_mode": "HTML", "disable_web_page_preview": True},
                 timeout=30,
             )
+            novo = (r.json().get("parameters") or {}).get("migrate_to_chat_id") if r.status_code == 400 else None
+            if novo:  # grupo virou supergrupo: o endereço muda
+                print(f"[telegram] grupo {chat} migrou para {novo}; atualizando .env")
+                _troca_chat_id(chat, str(novo))
+                chat = str(novo)
+                r = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    json={"chat_id": chat, "text": part, "parse_mode": "HTML", "disable_web_page_preview": True},
+                    timeout=30,
+                )
             if r.status_code != 200:
                 print(f"[telegram] erro {r.status_code} para {chat}: {r.text[:200]}")
                 ok = False
     return ok
+
+
+def _troca_chat_id(antigo: str, novo: str) -> None:
+    env = Path(__file__).resolve().parent.parent / ".env"
+    if not env.exists():
+        return
+    txt = env.read_text()
+    txt = re.sub(r"^(TELEGRAM_CHAT_ID=.*)$", lambda m: m.group(1).replace(antigo, novo), txt, flags=re.M)
+    env.write_text(txt)
