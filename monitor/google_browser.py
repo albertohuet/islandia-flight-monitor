@@ -44,6 +44,15 @@ def search_url(c: Combo, seat: str = "economy") -> str:
     return q.url() + "&gl=BR"
 
 
+_NIVEL_RE = re.compile(r"Os preços estão\s+(baixos|normais|altos)", re.I)
+
+
+def nivel_google(texto: str) -> str:
+    """'baixo' | 'normal' | 'alto' | '' a partir do texto da página."""
+    m = _NIVEL_RE.search(texto)
+    return {"baixos": "baixo", "normais": "normal", "altos": "alto"}.get(m.group(1).lower(), "") if m else ""
+
+
 class GoogleBrowser:
     def __init__(self, headless: bool | None = None, timeout_s: int = 45):
         # BROWSER_VISIVEL=1 abre janela de verdade (no GitHub, dentro do xvfb)
@@ -54,6 +63,7 @@ class GoogleBrowser:
         self._pw = None
         self._browser = None
         self._ctx = None
+        self.ultimo_nivel = ""
 
     def __enter__(self):
         from playwright.sync_api import sync_playwright
@@ -126,6 +136,8 @@ class GoogleBrowser:
             offers = parse_labels(labels)
             if not offers:
                 raise NoResults("página sem preços legíveis")
+            # Opinião do Google sobre o preço da rota ("Os preços estão baixos/normais/altos")
+            self.ultimo_nivel = nivel_google(page.inner_text("body"))
             return offers
         finally:
             page.close()

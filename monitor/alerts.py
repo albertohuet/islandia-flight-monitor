@@ -38,7 +38,21 @@ def top(results: list[Result], cenarios: list[int], n: int = 3) -> list[Result]:
     return out
 
 
-def alertas(results: list[Result], minimos_antes: dict[tuple, float], alvo: dict[int, float]) -> list[str]:
+MIN_COLETAS_MEDIA = 7  # só confia na média com pelo menos 7 coletas
+
+
+def vs_media(r: Result) -> str:
+    """'8% abaixo da média 30d' ou '' se ainda há poucas coletas."""
+    if r.preco is None or not r.media30 or r.n30 < MIN_COLETAS_MEDIA:
+        return ""
+    d = (r.preco - r.media30) / r.media30 * 100
+    if abs(d) < 1:
+        return "na média de 30 dias"
+    return f"{abs(d):.0f}% {'abaixo' if d < 0 else 'acima'} da média de 30 dias"
+
+
+def alertas(results: list[Result], minimos_antes: dict[tuple, float], alvo: dict[int, float],
+            media_pct: float = 10.0) -> list[str]:
     """Uma linha de texto por alerta.
 
     - Novo menor preço: só quando fica ABAIXO do mínimo anterior daquela combinação
@@ -56,6 +70,9 @@ def alertas(results: list[Result], minimos_antes: dict[tuple, float], alvo: dict
         meta = alvo.get(r.combo.adultos)
         if meta and r.preco < meta:
             motivos.append(f"abaixo do alvo de {_brl(meta)}")
+        if (media_pct and r.media30 and r.n30 >= MIN_COLETAS_MEDIA
+                and r.preco <= r.media30 * (1 - media_pct / 100)):
+            motivos.append(vs_media(r))
         if motivos:
             linhas.append(
                 f"• <b>{escape(r.combo.label())}</b>: {_brl(r.preco)} "
@@ -87,6 +104,14 @@ def resumo(results: list[Result], alerta_linhas: list[str], cenarios: list[int],
                 partes.append(f"🛬 Volta: {trecho(r.volta)}")
             else:
                 partes.append("🛬 Volta: detalhes indisponíveis hoje")
+            ref = [f"Google: preço {r.nivel_google}"] if r.nivel_google else []
+            vm = vs_media(r)
+            if vm:
+                ref.append(vm)
+            elif r.n30:
+                ref.append(f"média própria ainda em formação ({r.n30} coleta{'s' if r.n30 > 1 else ''})")
+            if ref:
+                partes.append("📊 " + " · ".join(ref))
             partes.append(f'<a href="{escape(r.link_volta or r.link)}">ver no Google Flights</a>')
     partes.append(
         f"\n{stats['ok']}/{stats['total']} buscas com preço"

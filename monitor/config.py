@@ -52,6 +52,7 @@ def parse_config(rows: list[list]) -> Config:
                 alvo[n] = val
 
     max_esc = _num(kv.get("max_escalas"))
+    pct = _num(kv.get("alerta_abaixo_media_pct"))
     return Config(
         origens=[o.upper() for o in _list(kv["origens"])],
         destino=str(kv["destino"]).strip().upper(),
@@ -63,6 +64,7 @@ def parse_config(rows: list[list]) -> Config:
         classe=str(kv.get("classe") or "economy").strip().lower(),
         max_escalas=int(max_esc) if max_esc is not None else 2,
         preco_alvo=alvo,
+        alerta_media_pct=pct if pct is not None else 10.0,
     )
 
 

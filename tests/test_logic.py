@@ -92,7 +92,7 @@ def test_linhas_da_planilha():
     from datetime import datetime
     row = result_row(_res(11827), datetime(2026, 11, 16, 9, 5))
     assert row[:8] == ["2026-11-16 09:05", "GRU", "KEF", "2027-09-13", "2027-09-24", 11, 2, 11827]
-    assert row[9] == 1 and row[10] == 32.0 and len(row) == 14
+    assert row[9] == 1 and row[10] == 32.0 and len(row) == 15
     vazio = result_row(_res(None), datetime(2026, 11, 16, 9, 5))
     assert vazio[7] == "" and vazio[8] == ""
     f = combos_rows([_res(1).combo])[0]
@@ -125,3 +125,47 @@ def test_resumo_mostra_ida_volta_e_escalas():
     assert "Ida: 32h · Air Canada · 1 escala: Montreal (16h50)" in msg
     assert "Volta: 27h35 · Air Canada · 1 escala: Montreal (12h15)" in msg
     assert trecho(parse_label("Preço total a partir de 9500 Reais brasileiros, ida e volta. Voo direto da Icelandair. Duração total: 10h 5 min.")) == "10h05 · Icelandair · direto"
+
+
+def test_nivel_google():
+    from monitor.google_browser import nivel_google
+    assert nivel_google("Informações de preço\nOs preços estão normais\nMonitorar") == "normal"
+    assert nivel_google("Os preços estão baixos") == "baixo"
+    assert nivel_google("Os preços estão altos agora") == "alto"
+    assert nivel_google("nada aqui") == ""
+
+
+def test_historico_30_dias():
+    from monitor.sheet import historico_de_linhas
+    hoje = date(2026, 12, 20)
+    serial = lambda d: (d - date(1899, 12, 30)).days
+    ida, volta = serial(date(2027, 9, 13)), serial(date(2027, 9, 24))
+    rows = [
+        [serial(date(2026, 11, 1)) + 0.4, "GRU", "KEF", ida, volta, 11, 2, 9000],   # antigo: só conta no mínimo
+        [serial(date(2026, 12, 1)) + 0.4, "GRU", "KEF", ida, volta, 11, 2, 12000],
+        [serial(date(2026, 12, 2)) + 0.4, "GRU", "KEF", ida, volta, 11, 2, 11000],
+        [serial(date(2026, 12, 3)) + 0.4, "GRU", "KEF", ida, volta, 11, 2, ""],      # sem preço: ignora
+    ]
+    h = historico_de_linhas(rows, 30, hoje)[("GRU", date(2027, 9, 13), date(2027, 9, 24), 2)]
+    assert h["min"] == 9000 and h["precos30"] == [12000, 11000]
+
+
+def test_media_no_resumo_e_alerta():
+    from monitor.alerts import vs_media
+    r = _res(9000)
+    r.media30, r.n30 = 10000, 3
+    assert vs_media(r) == ""                       # poucas coletas: não compara
+    assert alertas([r], {}, {}, 10) == []
+    r.n30 = 10
+    assert vs_media(r) == "10% abaixo da média de 30 dias"
+    assert "10% abaixo da média" in alertas([r], {}, {}, 10)[0]
+    assert alertas([r], {}, {}, 15) == []          # limite maior: não alerta
+    r.nivel_google = "normal"
+    msg = resumo([r], [], [2], {"ok": 1, "total": 1, "minutos": 1})
+    assert "📊 Google: preço normal · 10% abaixo da média de 30 dias" in msg
+
+
+def test_config_pct_media():
+    rows = [r[:] for r in CONFIG_ROWS] + [["alerta_abaixo_media_pct", 15]]
+    assert parse_config(rows).alerta_media_pct == 15
+    assert parse_config(CONFIG_ROWS).alerta_media_pct == 10

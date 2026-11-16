@@ -53,6 +53,9 @@ class Result:
     volta: Offer | None = None      # preenchido só para as mais baratas (detalhes)
     preco_confirmado: int | None = None  # total depois de escolher ida+volta
     link_volta: str = ""
+    nivel_google: str = ""          # baixo | normal | alto (opinião do Google)
+    media30: float | None = None    # nossa média dos últimos 30 dias (antes desta coleta)
+    n30: int = 0                    # nº de coletas nessa média
 
     @property
     def preco(self) -> int | None:
@@ -71,3 +74,4 @@ class Config:
     classe: str = "economy"
     max_escalas: int = 2
     preco_alvo: dict[int, float] = field(default_factory=dict)
+    alerta_media_pct: float = 10.0   # alerta quando fica X% abaixo da nossa média de 30 dias

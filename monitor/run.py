@@ -41,7 +41,7 @@ def buscar(combo, cfg, browser, estado, serp_key, contador) -> Result:
                 best = best_offer(offers, cfg.max_escalas, cfg.classe)
                 if best is None:
                     return Result(combo, None, "google-flights", link, f"sem opção com até {cfg.max_escalas} escalas")
-                return Result(combo, best, "google-flights", link)
+                return Result(combo, best, "google-flights", link, nivel_google=browser.ultimo_nivel)
             except NoResults as e:
                 return Result(combo, None, "google-flights", link, f"sem opção ({e})")
             except Blocked as e:
@@ -103,7 +103,10 @@ def main(argv=None) -> int:
         if not filtrado and grava and sheet.sync_combinacoes(sh, gerar_combos(cfg)):
             print("aba Combinações regerada (Config mudou)")
 
-        minimos = sheet.read_minimos(sh)
+        if grava:
+            sheet.garantir_colunas(sh)
+        historico = sheet.read_historico(sh)
+        minimos = {k: v["min"] for k, v in historico.items()}
         serp_key = os.environ.get("SERPAPI_KEY", "").strip()
         contador = sheet.SerpApiCounter(sh) if serp_key and not args.dry_run else None
         estado = {"bloqueado": False, "bloqueadas": 0, "serpapi": 0}
@@ -148,7 +151,11 @@ def main(argv=None) -> int:
         ok = sum(1 for r in results if r.preco is not None)
         stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
                  "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60}
-        linhas = alerts.alertas(results, minimos, cfg.preco_alvo)
+        for r in results:  # nossa média dos últimos 30 dias (antes de hoje)
+            h = historico.get(r.combo.key)
+            if h and h["precos30"]:
+                r.media30, r.n30 = sum(h["precos30"]) / len(h["precos30"]), len(h["precos30"])
+        linhas = alerts.alertas(results, minimos, cfg.preco_alvo, cfg.alerta_media_pct)
         msg = alerts.resumo(results, linhas, cfg.adultos, stats)
         if ok == 0 and results:
             motivos = sorted({r.obs for r in results if r.obs})[:3]

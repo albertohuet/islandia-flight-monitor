@@ -20,6 +20,10 @@ _FORM_MIN = (
     "=IF(COUNTIFS('Preços'!$B:$B;A{r};'Preços'!$D:$D;C{r};'Preços'!$E:$E;D{r};'Preços'!$G:$G;F{r})=0;\"\";"
     "MINIFS('Preços'!$H:$H;'Preços'!$B:$B;A{r};'Preços'!$D:$D;C{r};'Preços'!$E:$E;D{r};'Preços'!$G:$G;F{r}))"
 )
+_FORM_MEDIA = (
+    "=IFERROR(AVERAGEIFS('Preços'!$H:$H;'Preços'!$B:$B;A{r};'Preços'!$D:$D;C{r};'Preços'!$E:$E;D{r};"
+    "'Preços'!$G:$G;F{r};'Preços'!$A:$A;\">=\"&(TODAY()-30));\"\")"
+)
 _FORM_N = "=COUNTIFS('Preços'!$B:$B;A{r};'Preços'!$D:$D;C{r};'Preços'!$E:$E;D{r};'Preços'!$G:$G;F{r})"
 
 
@@ -52,12 +56,22 @@ def read_config_rows(sh) -> list[list]:
 
 
 def read_minimos(sh) -> dict[tuple, float]:
-    """Menor preço já gravado por combinação (origem, ida, volta, adultos)."""
-    rows = sh.worksheet(ABA_PRECOS).get("B2:H", value_render_option=ValueRenderOption.unformatted)
-    mins: dict[tuple, float] = {}
+    return {k: v["min"] for k, v in read_historico(sh).items()}
+
+
+def read_historico(sh, dias: int = 30, hoje: date | None = None) -> dict[tuple, dict]:
+    """Por combinação: {"min": menor preço já visto, "precos30": preços dos últimos `dias` dias}."""
+    rows = sh.worksheet(ABA_PRECOS).get("A2:H", value_render_option=ValueRenderOption.unformatted)
+    return historico_de_linhas(rows, dias, hoje)
+
+
+def historico_de_linhas(rows: list[list], dias: int = 30, hoje: date | None = None) -> dict[tuple, dict]:
+    hoje = hoje or date.today()
+    corte = hoje - timedelta(days=dias)
+    out: dict[tuple, dict] = {}
     for r in rows:
-        r = list(r) + [""] * (7 - len(r))
-        origem, _dest, ida, volta, _dias, adultos, preco = r[:7]
+        r = list(r) + [""] * (8 - len(r))
+        coletado, origem, _dest, ida, volta, _dias, adultos, preco = r[:8]
         if preco in ("", None) or not isinstance(preco, (int, float)):
             continue
         ida_d, volta_d = _serial_to_date(ida), _serial_to_date(volta)
@@ -68,8 +82,12 @@ def read_minimos(sh) -> dict[tuple, float]:
         if not (origem and ida_d and volta_d):
             continue
         k = (str(origem).strip().upper(), ida_d, volta_d, n)
-        mins[k] = min(mins.get(k, float("inf")), float(preco))
-    return mins
+        h = out.setdefault(k, {"min": float("inf"), "precos30": []})
+        h["min"] = min(h["min"], float(preco))
+        quando = _serial_to_date(coletado)
+        if quando and quando >= corte:
+            h["precos30"].append(float(preco))
+    return out
 
 
 def result_row(res: Result, coletado: datetime) -> list:
@@ -90,6 +108,7 @@ def result_row(res: Result, coletado: datetime) -> list:
         res.fonte,
         res.link,
         obs,
+        res.nivel_google,
     ]
 
 
@@ -121,7 +140,7 @@ def combos_rows(combos: list[Combo]) -> list[list]:
     rows = []
     for i, c in enumerate(combos, start=2):
         rows.append([c.origem, c.destino, c.ida.isoformat(), c.volta.isoformat(), c.dias, c.adultos,
-                     _FORM_MIN.format(r=i), _FORM_N.format(r=i)])
+                     _FORM_MIN.format(r=i), _FORM_N.format(r=i), _FORM_MEDIA.format(r=i)])
     return rows
 
 
@@ -137,7 +156,7 @@ def sync_combinacoes(sh, combos: list[Combo]) -> bool:
     novo_keys = [c.key for c in combos]
     if atual_keys == novo_keys:
         return False
-    ws.batch_clear([f"A2:H{max(ws.row_count, len(combos) + 1)}"])
+    ws.batch_clear([f"A2:I{max(ws.row_count, len(combos) + 1)}"])
     ws.update(combos_rows(combos), "A2", value_input_option=ValueInputOption.user_entered)
     return True
 
@@ -173,3 +192,16 @@ class SerpApiCounter:
     def registrar(self) -> None:
         self.usadas += 1
         self.ws.update([[self.mes, self.usadas]], "A2", value_input_option=ValueInputOption.raw)
+
+
+def garantir_colunas(sh) -> None:
+    """Colunas novas (16/11/2026): 'Nível (Google)' em Preços!O e 'Média 30 dias' em Combinações!I."""
+    p = sh.worksheet(ABA_PRECOS)
+    if (p.acell("O1").value or "") != "Nível (Google)":
+        p.update([["Nível (Google)"]], "O1")
+    c = sh.worksheet(ABA_COMBOS)
+    if (c.acell("I1").value or "") != "Média 30 dias (R$)":
+        n = len(c.col_values(1))
+        c.update([["Média 30 dias (R$)"]] + [[_FORM_MEDIA.format(r=r)] for r in range(2, n + 1)],
+                 "I1", value_input_option=ValueInputOption.user_entered)
+        c.format(f"I2:I{n}", {"numberFormat": {"type": "CURRENCY", "pattern": "\"R$\" #,##0"}})
