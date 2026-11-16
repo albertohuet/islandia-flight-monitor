@@ -7,6 +7,7 @@ da página. O fast-flights lê só o HTML inicial e volta vazio. Testado em 16/1
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -44,7 +45,10 @@ def search_url(c: Combo, seat: str = "economy") -> str:
 
 
 class GoogleBrowser:
-    def __init__(self, headless: bool = True, timeout_s: int = 45):
+    def __init__(self, headless: bool | None = None, timeout_s: int = 45):
+        # BROWSER_VISIVEL=1 abre janela de verdade (no GitHub, dentro do xvfb)
+        if headless is None:
+            headless = os.environ.get("BROWSER_VISIVEL") != "1"
         self.headless = headless
         self.timeout_ms = timeout_s * 1000
         self._pw = None

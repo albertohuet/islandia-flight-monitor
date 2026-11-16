@@ -108,7 +108,7 @@ def main(argv=None) -> int:
 
         results: list[Result] = []
         pendentes: list[Result] = []
-        with GoogleBrowser(headless=not args.mostrar_navegador) as browser:
+        with GoogleBrowser(headless=False if args.mostrar_navegador else None) as browser:
             for i, combo in enumerate(combos, 1):
                 try:
                     res = buscar(combo, cfg, browser, estado, serp_key, contador)
