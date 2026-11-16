@@ -1,0 +1,25 @@
+name: Diagnóstico (só busca, sem planilha)
+
+on:
+  workflow_dispatch:
+    inputs:
+      origens: { description: "Origens", default: "FOR,GRU" }
+      ida: { description: "Ida", default: "2027-09-13" }
+      volta: { description: "Volta", default: "2027-09-24" }
+      adultos: { description: "Adultos", default: "2,4" }
+
+jobs:
+  busca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - run: >
+          python -m monitor.diagnostico
+          --origens "${{ github.event.inputs.origens }}" --ida "${{ github.event.inputs.ida }}"
+          --volta "${{ github.event.inputs.volta }}" --adultos "${{ github.event.inputs.adultos }}"
