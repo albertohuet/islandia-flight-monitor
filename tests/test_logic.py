@@ -186,3 +186,13 @@ def test_retry_conexao_caida():
     import pytest
     with pytest.raises(ValueError):
         com_retry(erro_de_codigo, esperas=(0,))
+
+
+def test_vigia_conta_coletas_de_hoje():
+    from monitor.vigia import coletas_de_hoje
+    serial = lambda d: (d - date(1899, 12, 30)).days
+    hoje = date(2026, 11, 21)
+    rows = [[serial(hoje) + 0.4, "FOR", "KEF", 1, 1, 10, 2, 15000],
+            [serial(hoje) + 0.5, "GRU", "KEF", 1, 1, 10, 2, ""],
+            [serial(date(2026, 11, 20)) + 0.4, "GRU", "KEF", 1, 1, 10, 2, 12000], []]
+    assert coletas_de_hoje(rows, hoje) == (2, 1)
