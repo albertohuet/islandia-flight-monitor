@@ -1,0 +1,5 @@
+name = "islandia-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Segredos (wrangler secret put): TELEGRAM_BOT_TOKEN, GOOGLE_SA_JSON, SHEET_ID, WEBHOOK_SECRET

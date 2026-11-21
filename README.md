@@ -45,3 +45,15 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ## Chaves
 `GOOGLE_SERVICE_ACCOUNT_FILE` (ou `_JSON`), `SHEET_ID`, `SERPAPI_KEY` (opcional), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 — no arquivo `.env` do Mac. Nenhuma credencial no código, no repositório ou na planilha.
+
+## Bot que responde perguntas (Cloudflare Worker, grátis, sem Mac)
+Pasta `bot/`. Webhook do Telegram → `https://islandia-bot.albertohuet.workers.dev` → lê a aba Preços
+(conta de serviço, só leitura) e responde no grupo com os melhores preços da última coleta.
+Entende: "melhores preços", "preços de Fortaleza", "4 adultos saindo de GRU", "ida 20/09", "top 5", "planilha", "/ajuda".
+O bot é administrador do grupo (sem nenhum poder extra) para ler perguntas sem "/".
+- Testes: `node bot/test/consulta.test.mjs`
+- Publicar: `cd bot && npx wrangler@4 deploy` (segredos: TELEGRAM_BOT_TOKEN, GOOGLE_SA_JSON, SHEET_ID, WEBHOOK_SECRET)
+- O resumo diário termina com o link da planilha.
+
+## Vigia (GitHub Actions, 15h)
+`.github/workflows/vigia.yml` avisa no grupo se a coleta do dia não apareceu na planilha.

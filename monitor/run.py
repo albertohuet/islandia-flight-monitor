@@ -166,7 +166,8 @@ def main(argv=None) -> int:
             pendentes = gravar(sh, pendentes, coletado)
         ok = sum(1 for r in results if r.preco is not None)
         stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
-                 "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60}
+                 "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60,
+                 "sheet_id": os.environ.get("SHEET_ID", "")}
         for r in results:  # nossa média dos últimos 30 dias (antes de hoje)
             h = historico.get(r.combo.key)
             if h and h["precos30"]:

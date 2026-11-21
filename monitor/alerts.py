@@ -119,4 +119,7 @@ def resumo(results: list[Result], alerta_linhas: list[str], cenarios: list[int],
         + (f" · ⚠️ Google bloqueou {stats['bloqueadas']}" if stats.get("bloqueadas") else "")
         + f" · {stats['minutos']:.0f} min"
     )
+    if stats.get("sheet_id"):
+        partes.append(f'📄 <a href="https://docs.google.com/spreadsheets/d/{stats["sheet_id"]}/edit">Planilha com todo o histórico</a>'
+                      " · pergunte aqui: /precos")
     return "\n".join(partes)
