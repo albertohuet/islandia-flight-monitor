@@ -7,6 +7,8 @@ from pathlib import Path
 
 import requests
 
+from .retry import com_retry
+
 LIMIT = 4000  # Telegram aceita 4096 caracteres por mensagem
 
 
@@ -32,7 +34,8 @@ def send(text: str) -> bool:
     ok = True
     for chat in chats:
         for part in _chunks(text):
-            r = requests.post(
+            r = com_retry(
+                requests.post,
                 f"https://api.telegram.org/bot{token}/sendMessage",
                 json={"chat_id": chat, "text": part, "parse_mode": "HTML", "disable_web_page_preview": True},
                 timeout=30,

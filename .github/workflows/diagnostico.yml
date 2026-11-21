@@ -5,9 +5,11 @@ on:
     inputs:
       origens: { description: "Origens", default: "FOR,GRU" }
       ida: { description: "Ida", default: "2027-09-13" }
-      volta: { description: "Volta", default: "2027-09-24" }
+      volta: { description: "Volta (data) ou durações em dias (ex.: 10,11)", default: "2027-09-24" }
       adultos: { description: "Adultos", default: "2,4" }
       visivel: { description: "Navegador visível (xvfb)? 1 = sim", default: "1" }
+      tentativas: { description: "Tentativas por busca", default: "3" }
+      timeout: { description: "Segundos de espera por busca", default: "30" }
 
 jobs:
   busca:
@@ -20,7 +22,10 @@ jobs:
       - run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
-      - env: { BROWSER_VISIVEL: "${{ github.event.inputs.visivel }}" }
+      - env:
+          BROWSER_VISIVEL: "${{ github.event.inputs.visivel }}"
+          MAX_TENTATIVAS: "${{ github.event.inputs.tentativas }}"
+          BUSCA_TIMEOUT: "${{ github.event.inputs.timeout }}"
         run: >
           xvfb-run -a python -m monitor.diagnostico
           --origens "${{ github.event.inputs.origens }}" --ida "${{ github.event.inputs.ida }}"

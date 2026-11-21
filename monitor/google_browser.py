@@ -54,7 +54,9 @@ def nivel_google(texto: str) -> str:
 
 
 class GoogleBrowser:
-    def __init__(self, headless: bool | None = None, timeout_s: int = 45):
+    def __init__(self, headless: bool | None = None, timeout_s: int | None = None):
+        if timeout_s is None:
+            timeout_s = int(os.environ.get("BUSCA_TIMEOUT", "45"))
         # BROWSER_VISIVEL=1 abre janela de verdade (no GitHub, dentro do xvfb)
         if headless is None:
             headless = os.environ.get("BROWSER_VISIVEL") != "1"
@@ -78,6 +80,16 @@ class GoogleBrowser:
             args=["--disable-blink-features=AutomationControlled"],
         )
         # Identidade de um Chrome comum (sem "HeadlessChrome").
+        self.novo_contexto()
+        return self
+
+    def novo_contexto(self) -> None:
+        """Navegador 'limpo' (cookies novos). Usado entre tentativas."""
+        if self._ctx:
+            try:
+                self._ctx.close()
+            except Exception:
+                pass
         major = self._browser.version.split(".")[0]
         so = "Macintosh; Intel Mac OS X 10_15_7" if sys.platform == "darwin" else "X11; Linux x86_64"
         ua = f"Mozilla/5.0 ({so}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"

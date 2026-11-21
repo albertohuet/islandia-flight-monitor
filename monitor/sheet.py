@@ -124,7 +124,10 @@ def append_results(sh, results: list[Result], coletado: datetime) -> None:
     rng = (resp or {}).get("updates", {}).get("updatedRange", "")
     m = re.search(r"![A-Z]+(\d+):[A-Z]+(\d+)", rng)
     if m:
-        formatar_precos(ws, int(m.group(1)), int(m.group(2)))
+        try:  # só aparência: se falhar, não repete a gravação (evita linhas duplicadas)
+            formatar_precos(ws, int(m.group(1)), int(m.group(2)))
+        except Exception as e:
+            print(f"[planilha] formatação não aplicada: {type(e).__name__}", flush=True)
 
 
 def formatar_precos(ws, ini: int, fim: int) -> None:

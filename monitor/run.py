@@ -21,6 +21,7 @@ from .config import gerar_combos, parse_config
 from .google_browser import Blocked, GoogleBrowser, NoResults, search_url
 from .models import Result
 from .parse import best_offer
+from .retry import com_retry
 
 TZ = ZoneInfo("America/Fortaleza")
 LOTE = 10  # grava na planilha a cada 10 buscas (não perde tudo se a rodada cair)
@@ -35,7 +36,8 @@ def buscar(combo, cfg, browser, estado, serp_key, contador) -> Result:
     erros = []
 
     if not estado["bloqueado"]:
-        for tentativa in (1, 2):
+        n_tent = int(os.environ.get("MAX_TENTATIVAS", "2"))
+        for tentativa in range(1, n_tent + 1):
             try:
                 offers = browser.search(combo, cfg.classe)
                 best = best_offer(offers, cfg.max_escalas, cfg.classe)
@@ -51,6 +53,9 @@ def buscar(combo, cfg, browser, estado, serp_key, contador) -> Result:
                 break
             except Exception as e:
                 erros.append(f"tentativa {tentativa}: {_curto(e)}")
+                if tentativa < n_tent:
+                    browser.novo_contexto()  # recomeça com cookies novos
+                    time.sleep(random.uniform(2, 5))
     else:
         estado["bloqueadas"] += 1
         erros.append("Google bloqueado nesta rodada")
@@ -73,6 +78,17 @@ def buscar(combo, cfg, browser, estado, serp_key, contador) -> Result:
         return Result(combo, None, "serpapi", link, "; ".join(erros + [f"SerpApi: {_curto(e)}"]))
 
 
+def gravar(sh, pendentes, coletado):
+    """Grava o lote; se a planilha falhar mesmo após as tentativas, devolve as
+    linhas para tentar de novo no próximo lote (a rodada nunca para por isso)."""
+    try:
+        com_retry(sheet.append_results, sh, pendentes, coletado)
+        return []
+    except Exception as e:
+        print(f"[planilha] não gravou {len(pendentes)} linhas agora ({_curto(e)}); tento no próximo lote", flush=True)
+        return pendentes
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ida", help="só esta data de ida (AAAA-MM-DD)")
@@ -88,8 +104,8 @@ def main(argv=None) -> int:
     grava = not (args.dry_run or args.sem_planilha)
     coletado = datetime.now(TZ)
     try:
-        sh = sheet.open_sheet()
-        cfg = parse_config(sheet.read_config_rows(sh))
+        sh = com_retry(sheet.open_sheet)
+        cfg = parse_config(com_retry(sheet.read_config_rows, sh))
         combos = gerar_combos(cfg)
         filtrado = bool(args.ida or args.volta or args.limite)
         if args.ida:
@@ -100,15 +116,15 @@ def main(argv=None) -> int:
             combos = combos[: args.limite]
         print(f"{len(combos)} buscas nesta rodada")
 
-        if not filtrado and grava and sheet.sync_combinacoes(sh, gerar_combos(cfg)):
+        if not filtrado and grava and com_retry(sheet.sync_combinacoes, sh, gerar_combos(cfg)):
             print("aba Combinações regerada (Config mudou)")
 
         if grava:
-            sheet.garantir_colunas(sh)
-        historico = sheet.read_historico(sh)
+            com_retry(sheet.garantir_colunas, sh)
+        historico = com_retry(sheet.read_historico, sh)
         minimos = {k: v["min"] for k, v in historico.items()}
         serp_key = os.environ.get("SERPAPI_KEY", "").strip()
-        contador = sheet.SerpApiCounter(sh) if serp_key and not args.dry_run else None
+        contador = com_retry(sheet.SerpApiCounter, sh) if serp_key and not args.dry_run else None
         estado = {"bloqueado": False, "bloqueadas": 0, "serpapi": 0}
 
         results: list[Result] = []
@@ -124,13 +140,11 @@ def main(argv=None) -> int:
                 print(f"[{i}/{len(combos)}] {combo.label()}: "
                       f"{res.preco if res.preco is not None else '—'} {res.fonte} {res.obs}", flush=True)
                 if len(pendentes) >= LOTE and grava:
-                    sheet.append_results(sh, pendentes, coletado)
-                    pendentes = []
+                    pendentes = gravar(sh, pendentes, coletado)
                 if i < len(combos):
                     time.sleep(random.uniform(1, 2) if args.sem_pausa else random.uniform(6, 12))
             if pendentes and grava:
-                sheet.append_results(sh, pendentes, coletado)
-                pendentes = []
+                pendentes = gravar(sh, pendentes, coletado)
 
             # Detalhes (voo de volta) só das 3 mais baratas de cada cenário
             if not estado["bloqueado"]:
@@ -148,6 +162,8 @@ def main(argv=None) -> int:
                     except Exception as e:
                         print(f"[detalhe] {r.combo.label()}: {_curto(e)}", flush=True)
 
+        if pendentes and grava:
+            pendentes = gravar(sh, pendentes, coletado)
         ok = sum(1 for r in results if r.preco is not None)
         stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
                  "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60}
@@ -161,6 +177,8 @@ def main(argv=None) -> int:
             motivos = sorted({r.obs for r in results if r.obs})[:3]
             msg = ("❌ <b>Islândia: a rodada de hoje não conseguiu nenhum preço.</b>\n"
                    + "\n".join(f"• {m}" for m in motivos) + "\n\n" + msg)
+        if pendentes:
+            msg += f"\n⚠️ {len(pendentes)} linhas não foram gravadas na planilha (falha de conexão)."
         if args.dry_run:
             print("\n--- mensagem (dry-run) ---\n" + msg)
         else:

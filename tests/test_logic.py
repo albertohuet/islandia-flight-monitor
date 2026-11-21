@@ -169,3 +169,20 @@ def test_config_pct_media():
     rows = [r[:] for r in CONFIG_ROWS] + [["alerta_abaixo_media_pct", 15]]
     assert parse_config(rows).alerta_media_pct == 15
     assert parse_config(CONFIG_ROWS).alerta_media_pct == 10
+
+
+def test_retry_conexao_caida():
+    import requests
+    from monitor.retry import com_retry
+    chamadas = []
+    def falha_duas_vezes():
+        chamadas.append(1)
+        if len(chamadas) < 3:
+            raise requests.exceptions.ConnectionError("Connection reset by peer")
+        return "ok"
+    assert com_retry(falha_duas_vezes, esperas=(0,)) == "ok" and len(chamadas) == 3
+    def erro_de_codigo():
+        raise ValueError("bug")
+    import pytest
+    with pytest.raises(ValueError):
+        com_retry(erro_de_codigo, esperas=(0,))
