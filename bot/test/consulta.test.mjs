@@ -33,3 +33,8 @@ assert.ok(r.indexOf("11.800") < r.indexOf("14.600"));
 const rf = responder(entender("preços de fortaleza"), linhas, "SID");
 assert.ok(!rf.includes("11.800") && rf.includes("14.600"));
 console.log("ok: todos os testes do bot passaram");
+
+// aba _Ultima: coluna P traz o menor já visto
+const ult = [[...L(21, "GRU", 13, 24, 2, 11800), 10900]];
+assert.match(responder(entender("melhores preços"), ult, "SID"), /já esteve R\$ 10\.900/);
+console.log("ok: coluna 'menor já visto' da aba _Ultima");

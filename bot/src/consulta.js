@@ -42,11 +42,13 @@ export function responder(f, linhas, sheetId) {
 
   const dia = ultimaColeta(linhas);
   if (!dia) return "Ainda não há preços na planilha.";
+  // coluna P (r[15]) = menor já visto (vem pronta da aba _Ultima); sem ela, calcula das linhas
   const minimo = new Map();
   for (const r of linhas) {
     if (typeof r[7] !== "number") continue;
     const k = `${r[1]}|${r[3]}|${r[4]}|${r[6]}`;
-    minimo.set(k, Math.min(minimo.get(k) ?? Infinity, r[7]));
+    const m = typeof r[15] === "number" ? r[15] : r[7];
+    minimo.set(k, Math.min(minimo.get(k) ?? Infinity, m));
   }
   let hoje = linhas.filter((r) => typeof r[0] === "number" && Math.floor(r[0]) === dia && typeof r[7] === "number");
   if (f.origem) hoje = hoje.filter((r) => r[1] === f.origem);

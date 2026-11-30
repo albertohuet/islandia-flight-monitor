@@ -46,6 +46,9 @@ def open_sheet() -> gspread.Spreadsheet:
         gc = gspread.service_account(filename=os.path.expanduser(path))
     else:
         gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))
+    # Sem isto, uma chamada pode esperar para sempre (25/11/2026: o Mac dormiu no
+    # meio da rodada e ela ficou pendurada 5 dias, bloqueando as coletas seguintes).
+    gc.set_timeout(60)
     return gc.open_by_key(os.environ["SHEET_ID"])
 
 
@@ -208,3 +211,32 @@ def garantir_colunas(sh) -> None:
         c.update([["Média 30 dias (R$)"]] + [[_FORM_MEDIA.format(r=r)] for r in range(2, n + 1)],
                  "I1", value_input_option=ValueInputOption.user_entered)
         c.format(f"I2:I{n}", {"numberFormat": {"type": "CURRENCY", "pattern": "\"R$\" #,##0"}})
+
+
+ABA_ULTIMA = "_Ultima"
+
+
+def escrever_ultima(sh, results: list[Result], coletado: datetime, minimos: dict[tuple, float]) -> None:
+    """Aba oculta só com a coleta mais recente (lida pelo bot do Telegram, que
+    tem limite de processamento no plano grátis da Cloudflare). Colunas = aba
+    Preços (A:O) + P 'menor já visto' (incluindo hoje)."""
+    try:
+        ws = sh.worksheet(ABA_ULTIMA)
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(ABA_ULTIMA, rows=200, cols=16)
+        sh.batch_update({"requests": [{"updateSheetProperties": {
+            "properties": {"sheetId": ws.id, "hidden": True}, "fields": "hidden"}}]})
+    linhas = []
+    for r in results:
+        if r.preco is None:
+            continue
+        row = result_row(r, coletado)
+        antes = minimos.get(r.combo.key)
+        row.append(min(antes, r.preco) if antes is not None else r.preco)
+        linhas.append(row)
+    if not linhas:
+        return
+    ws.clear()
+    ws.update([["Coletado em", "Origem", "Destino", "Ida", "Volta", "Dias", "Adultos", "Preço total (R$)",
+                "Companhia(s)", "Escalas (ida)", "Duração ida (h)", "Fonte", "Link", "Obs", "Nível (Google)",
+                "Menor já visto (R$)"]] + linhas, "A1", value_input_option=ValueInputOption.user_entered)

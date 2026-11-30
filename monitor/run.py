@@ -8,6 +8,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import signal
 import os
 import random
 import sys
@@ -89,6 +90,17 @@ def gravar(sh, pendentes, coletado):
         return pendentes
 
 
+LIMITE_RODADA_S = int(os.environ.get("LIMITE_RODADA_MIN", "90")) * 60
+
+
+class RodadaLonga(BaseException):  # BaseException: não é engolida pelo 'except Exception' das buscas
+    pass
+
+
+def _estourou(signum, frame):
+    raise RodadaLonga(f"rodada passou de {LIMITE_RODADA_S // 60} min")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ida", help="só esta data de ida (AAAA-MM-DD)")
@@ -102,6 +114,8 @@ def main(argv=None) -> int:
 
     t0 = time.time()
     grava = not (args.dry_run or args.sem_planilha)
+    signal.signal(signal.SIGALRM, _estourou)
+    signal.alarm(LIMITE_RODADA_S)  # trava de segurança: a rodada nunca fica pendurada
     coletado = datetime.now(TZ)
     try:
         sh = com_retry(sheet.open_sheet)
@@ -164,6 +178,11 @@ def main(argv=None) -> int:
 
         if pendentes and grava:
             pendentes = gravar(sh, pendentes, coletado)
+        if grava:
+            try:
+                com_retry(sheet.escrever_ultima, sh, results, coletado, minimos)
+            except Exception as e:
+                print(f"[planilha] aba _Ultima não atualizada: {_curto(e)}", flush=True)
         ok = sum(1 for r in results if r.preco is not None)
         stats = {"ok": ok, "total": len(results), "serpapi": estado["serpapi"],
                  "bloqueadas": estado["bloqueadas"], "minutos": (time.time() - t0) / 60,
@@ -186,11 +205,19 @@ def main(argv=None) -> int:
             print("\n--- mensagem enviada ---\n" + msg, flush=True)
             telegram.send(msg)
         return 0 if ok else 1
+    except RodadaLonga as e:
+        print(f"[limite] {e}", flush=True)
+        if not args.dry_run:
+            telegram.send(f"⚠️ <b>Islândia: a coleta de hoje foi interrompida</b> ({e}, provavelmente o Mac dormiu). "
+                          "Ela tenta de novo mais tarde hoje.")
+        return 3
     except Exception as e:
         traceback.print_exc()
         if not args.dry_run:
             telegram.send(f"❌ <b>Islândia: a rodada falhou</b>\n{_curto(e)}")
         return 2
+    finally:
+        signal.alarm(0)
 
 
 if __name__ == "__main__":

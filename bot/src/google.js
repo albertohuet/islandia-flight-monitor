@@ -23,7 +23,7 @@ async function token(sa) {
 export async function lerPrecos(env) {
   const sa = JSON.parse(env.GOOGLE_SA_JSON);
   const t = await token(sa);
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${env.SHEET_ID}/values/${encodeURIComponent("'Preços'!A2:O")}` +
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${env.SHEET_ID}/values/${encodeURIComponent("'_Ultima'!A2:P")}` +
     "?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER";
   const r = await fetch(url, { headers: { authorization: `Bearer ${t}` } });
   if (!r.ok) throw new Error(`Sheets ${r.status}`);
