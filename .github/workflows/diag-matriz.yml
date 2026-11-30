@@ -1,0 +1,35 @@
+name: Diagnóstico em paralelo (vários servidores)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  busca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lote:
+          - { o: "FOR", ida: "2027-09-14" }
+          - { o: "GRU", ida: "2027-09-14" }
+          - { o: "FOR", ida: "2027-09-17" }
+          - { o: "GRU", ida: "2027-09-17" }
+          - { o: "FOR", ida: "2027-09-21" }
+          - { o: "GRU", ida: "2027-09-21" }
+          - { o: "FOR", ida: "2027-09-24" }
+          - { o: "GRU", ida: "2027-09-24" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - env:
+          PYTHONUNBUFFERED: "1"
+          MAX_TENTATIVAS: "3"
+          BUSCA_TIMEOUT: "30"
+        run: >
+          python -m monitor.diagnostico --origens "${{ matrix.lote.o }}" --ida "${{ matrix.lote.ida }}"
+          --volta "10" --adultos "2,4"
