@@ -2,7 +2,7 @@ name: Vigia da coleta diária
 
 on:
   schedule:
-    - cron: "0 18 * * *"   # 18:00 UTC = 15h em Fortaleza
+    - cron: "0 0 * * *"    # 00:00 UTC = 21h em Fortaleza (depois das tentativas de 9h, 13h e 19h)
   workflow_dispatch:
 
 jobs:

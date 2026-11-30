@@ -2,7 +2,10 @@
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64urlStr = (s) => b64url(new TextEncoder().encode(s));
 
+let cache = { token: null, ate: 0 }; // reaproveita o login (assinatura RSA é o que mais gasta CPU)
+
 async function token(sa) {
+  if (cache.token && Date.now() < cache.ate) return cache.token;
   const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
   const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
@@ -17,6 +20,7 @@ async function token(sa) {
   });
   const j = await r.json();
   if (!j.access_token) throw new Error("token Google: " + JSON.stringify(j).slice(0, 200));
+  cache = { token: j.access_token, ate: Date.now() + 50 * 60 * 1000 };
   return j.access_token;
 }
 

@@ -4,7 +4,7 @@ porque o Google barra os servidores do GitHub (testado 16 e 21/11/2026)."""
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from gspread.utils import ValueRenderOption
@@ -30,7 +30,9 @@ def coletas_de_hoje(rows: list[list], hoje) -> tuple[int, int]:
 
 
 def main() -> int:
-    hoje = datetime.now(TZ).date()
+    # O GitHub costuma atrasar o horário agendado em várias horas: recua 5h para
+    # continuar olhando o dia certo mesmo se o vigia rodar depois da meia-noite.
+    hoje = (datetime.now(TZ) - timedelta(hours=5)).date()
     sh = com_retry(sheet.open_sheet)
     rows = com_retry(sh.worksheet(sheet.ABA_PRECOS).get, "A2:H",
                      value_render_option=ValueRenderOption.unformatted)
@@ -40,8 +42,8 @@ def main() -> int:
         return 0
     if total == 0:
         msg = ("⚠️ <b>Islândia: a coleta de hoje ainda não rodou.</b>\n"
-               "Ela roda no Mac do Alberto às 9h (ou quando ele acorda). "
-               "Abra/acorde o Mac com internet que a coleta sai em seguida.")
+               "Ela roda no Mac do Alberto (9h, 13h ou 19h, ou quando ele acorda). "
+               "Abra o Mac com internet que a coleta sai em seguida.")
     else:
         msg = (f"⚠️ <b>Islândia: a coleta de hoje veio incompleta</b> "
                f"({com_preco} de {total} buscas com preço). Pode ser bloqueio do Google; amanhã tenta de novo.")
