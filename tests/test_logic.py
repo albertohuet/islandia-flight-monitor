@@ -196,3 +196,36 @@ def test_vigia_conta_coletas_de_hoje():
             [serial(hoje) + 0.5, "GRU", "KEF", 1, 1, 10, 2, ""],
             [serial(date(2026, 11, 20)) + 0.4, "GRU", "KEF", 1, 1, 10, 2, 12000], []]
     assert coletas_de_hoje(rows, hoje) == (2, 1)
+
+
+def _linha(dia, origem, ida, volta, ad, preco, cia="Air Canada", dur=32.0, nivel="normal"):
+    s = lambda d: (d - date(1899, 12, 30)).days
+    return [s(dia) + 0.5, origem, "KEF", s(ida), s(volta), (volta - ida).days, ad, preco, cia, 1, dur,
+            "google-flights", "https://x", "", nivel]
+
+
+def test_resultados_do_dia_e_faltantes():
+    from monitor.sheet import chaves_com_preco, historico_de_linhas, resultados_do_dia
+    hoje, ontem = date(2026, 12, 1), date(2026, 11, 30)
+    i, v = date(2027, 9, 13), date(2027, 9, 24)
+    rows = [
+        _linha(ontem, "GRU", i, v, 2, 11000),
+        _linha(hoje, "GRU", i, v, 2, 11900),
+        _linha(hoje, "GRU", i, v, 2, 11800, cia="United, Air Canada"),  # duplicada (GitHub + Mac): fica a menor
+        _linha(hoje, "FOR", i, v, 4, "", cia=""),                         # sem preço: não conta
+    ]
+    res = resultados_do_dia(rows, hoje)
+    assert len(res) == 1 and res[0].preco == 11800
+    assert res[0].offer.companhias == ["United", "Air Canada"] and res[0].offer.duracao_ida_min == 32 * 60
+    assert res[0].nivel_google == "normal"
+    assert chaves_com_preco(rows, hoje) == {("GRU", i, v, 2)}
+    h = historico_de_linhas(rows, 30, hoje, antes_de=hoje)
+    assert h[("GRU", i, v, 2)]["min"] == 11000  # hoje não entra no "antes"
+
+
+def test_lote_divide_sem_sobrar_nem_repetir():
+    cfg = parse_config(CONFIG_ROWS)
+    todos = gerar_combos(cfg)
+    partes = [todos[k - 1::26] for k in range(1, 27)]
+    juntos = [c for p in partes for c in p]
+    assert sorted(juntos, key=lambda c: c.key) == sorted(todos, key=lambda c: c.key) and len(juntos) == 104

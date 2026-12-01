@@ -1,0 +1,77 @@
+name: Coleta diária (GitHub)
+
+# A coleta roda aqui, sem depender do Mac. O Google recusa parte das buscas
+# vindas de servidores do GitHub, então: 26 servidores fazem 4 buscas cada,
+# uma repescagem com 13 servidores novos tenta o que faltou, e a etapa final
+# manda o resumo. Todas pulam o que já tem preço hoje (o Mac, se abrir, também).
+
+on:
+  schedule:
+    - cron: "0 11 * * *"   # 11:00 UTC = 8h em Fortaleza (o GitHub às vezes atrasa)
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Teste: busca tudo mas não grava nem manda Telegram"
+        type: boolean
+        default: false
+
+concurrency:
+  group: coleta
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+  SHEET_ID: ${{ secrets.SHEET_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  MAX_TENTATIVAS: "2"
+  BUSCA_TIMEOUT: "75"
+  PAUSA_MIN: "3"
+  PAUSA_MAX: "6"
+  LIMITE_RODADA_MIN: "25"
+
+jobs:
+  lotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 26
+      matrix:
+        k: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - run: python -m monitor.run --lote ${{ matrix.k }}/26 ${{ inputs.teste && '--dry-run' || '--so-faltantes' }}
+
+  repescagem:
+    needs: lotes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - if: ${{ !inputs.teste }}
+        run: python -m monitor.run --so-faltantes --lote ${{ matrix.k }}/13
+
+  final:
+    needs: repescagem
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - run: python -m monitor.run --finalizar ${{ inputs.teste && '--dry-run' || '' }}

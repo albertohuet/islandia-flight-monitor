@@ -62,19 +62,28 @@ def read_minimos(sh) -> dict[tuple, float]:
     return {k: v["min"] for k, v in read_historico(sh).items()}
 
 
+def read_linhas(sh) -> list[list]:
+    """Aba Preços inteira (A:O), valores crus."""
+    return sh.worksheet(ABA_PRECOS).get("A2:O", value_render_option=ValueRenderOption.unformatted)
+
+
 def read_historico(sh, dias: int = 30, hoje: date | None = None) -> dict[tuple, dict]:
     """Por combinação: {"min": menor preço já visto, "precos30": preços dos últimos `dias` dias}."""
-    rows = sh.worksheet(ABA_PRECOS).get("A2:H", value_render_option=ValueRenderOption.unformatted)
-    return historico_de_linhas(rows, dias, hoje)
+    return historico_de_linhas(read_linhas(sh), dias, hoje)
 
 
-def historico_de_linhas(rows: list[list], dias: int = 30, hoje: date | None = None) -> dict[tuple, dict]:
+def historico_de_linhas(rows: list[list], dias: int = 30, hoje: date | None = None,
+                        antes_de: date | None = None) -> dict[tuple, dict]:
     hoje = hoje or date.today()
     corte = hoje - timedelta(days=dias)
     out: dict[tuple, dict] = {}
     for r in rows:
         r = list(r) + [""] * (8 - len(r))
         coletado, origem, _dest, ida, volta, _dias, adultos, preco = r[:8]
+        if antes_de is not None:
+            q = _serial_to_date(coletado)
+            if q is None or q >= antes_de:
+                continue
         if preco in ("", None) or not isinstance(preco, (int, float)):
             continue
         ida_d, volta_d = _serial_to_date(ida), _serial_to_date(volta)
@@ -240,3 +249,57 @@ def escrever_ultima(sh, results: list[Result], coletado: datetime, minimos: dict
     ws.update([["Coletado em", "Origem", "Destino", "Ida", "Volta", "Dias", "Adultos", "Preço total (R$)",
                 "Companhia(s)", "Escalas (ida)", "Duração ida (h)", "Fonte", "Link", "Obs", "Nível (Google)",
                 "Menor já visto (R$)"]] + linhas, "A1", value_input_option=ValueInputOption.user_entered)
+
+
+def _key_da_linha(r) -> tuple | None:
+    try:
+        return (str(r[1]).strip().upper(), _serial_to_date(r[3]), _serial_to_date(r[4]), int(r[6]))
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def chaves_com_preco(rows: list[list], dia: date) -> set[tuple]:
+    """Combinações que já têm preço gravado no dia (usado pelo Mac para só completar)."""
+    out = set()
+    for r in rows:
+        r = list(r) + [""] * (15 - len(r))
+        if _serial_to_date(r[0]) == dia and isinstance(r[7], (int, float)):
+            k = _key_da_linha(r)
+            if k:
+                out.add(k)
+    return out
+
+
+def resultados_do_dia(rows: list[list], dia: date) -> list[Result]:
+    """Reconstrói os resultados do dia a partir da planilha (lotes gravaram em paralelo).
+    Se uma combinação aparecer mais de uma vez no dia, fica a mais barata."""
+    from .models import Combo, Offer
+    melhores: dict[tuple, list] = {}
+    for r in rows:
+        r = list(r) + [""] * (15 - len(r))
+        if _serial_to_date(r[0]) != dia or not isinstance(r[7], (int, float)):
+            continue
+        k = _key_da_linha(r)
+        if k and (k not in melhores or r[7] < melhores[k][7]):
+            melhores[k] = r
+    out = []
+    for k, r in melhores.items():
+        origem, ida, volta, adultos = k
+        dur = r[10] if isinstance(r[10], (int, float)) else None
+        offer = Offer(
+            preco_total=int(r[7]),
+            companhias=[c.strip() for c in str(r[8]).split(",") if c.strip()],
+            escalas_ida=int(r[9]) if isinstance(r[9], (int, float)) else 0,
+            duracao_ida_min=int(round(dur * 60)) if dur else None,
+        )
+        out.append(Result(Combo(origem, str(r[2]).strip() or "KEF", ida, volta, adultos), offer,
+                          str(r[11]) or "google-flights", str(r[12]), nivel_google=str(r[14] or "")))
+    return out
+
+
+def resumo_ja_enviado(sh, dia: date) -> bool:
+    return (_controle(sh).acell("C2").value or "") == dia.isoformat()
+
+
+def marcar_resumo_enviado(sh, dia: date) -> None:
+    _controle(sh).update([["resumo_enviado"], [dia.isoformat()]], "C1:C2")
