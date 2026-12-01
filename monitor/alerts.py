@@ -38,6 +38,7 @@ def top(results: list[Result], cenarios: list[int], n: int = 3) -> list[Result]:
     return out
 
 
+MAX_ALERTAS = 8  # o resto fica na planilha (mensagem longa ninguém lê)
 MIN_COLETAS_MEDIA = 7  # só confia na média com pelo menos 7 coletas
 
 
@@ -60,9 +61,10 @@ def alertas(results: list[Result], minimos_antes: dict[tuple, float], alvo: dict
     - Preço-alvo: quando o total fica abaixo do alvo do cenário (se preenchido).
     """
     linhas = []
-    for r in results:
-        if r.preco is None:
-            continue
+    def queda(r):
+        antes = minimos_antes.get(r.combo.key)
+        return -((antes - r.preco) / antes) if antes and r.preco else 0
+    for r in sorted((r for r in results if r.preco is not None), key=queda):
         motivos = []
         antes = minimos_antes.get(r.combo.key)
         if antes is not None and r.preco < antes:
@@ -86,7 +88,9 @@ def resumo(results: list[Result], alerta_linhas: list[str], cenarios: list[int],
     partes = ["✈️ <b>Islândia — coleta de hoje</b>"]
     if alerta_linhas:
         partes.append("\n🔔 <b>Alertas</b>")
-        partes.extend(alerta_linhas)
+        partes.extend(alerta_linhas[:MAX_ALERTAS])
+        if len(alerta_linhas) > MAX_ALERTAS:
+            partes.append(f"… e mais {len(alerta_linhas) - MAX_ALERTAS} na planilha")
     for n in cenarios:
         validos = [r for r in top(results, [n], 3)]
         partes.append(f"\n<b>Top 3 — {n} adultos</b>")

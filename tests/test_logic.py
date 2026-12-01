@@ -229,3 +229,16 @@ def test_lote_divide_sem_sobrar_nem_repetir():
     partes = [todos[k - 1::26] for k in range(1, 27)]
     juntos = [c for p in partes for c in p]
     assert sorted(juntos, key=lambda c: c.key) == sorted(todos, key=lambda c: c.key) and len(juntos) == 104
+
+
+def test_alertas_limitados_e_ordenados_pela_queda():
+    rs, minimos = [], {}
+    for i in range(12):
+        r = _res(10000)
+        r.combo = Combo("GRU", "KEF", date(2027, 9, 1 + i), date(2027, 9, 11 + i), 2)
+        minimos[r.combo.key] = 10000 + (i + 1) * 100  # quanto maior i, maior a queda
+        rs.append(r)
+    linhas = alertas(rs, minimos, {})
+    assert len(linhas) == 12 and "12/09–22/09" in linhas[0]  # i=11: maior queda vem primeiro
+    msg = resumo(rs, linhas, [2], {"ok": 12, "total": 12, "minutos": 1})
+    assert msg.count("novo menor preço") == 8 and "… e mais 4 na planilha" in msg

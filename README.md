@@ -20,18 +20,21 @@ invisível *antigo* do Chromium é reconhecido pelo Google (responde "erro 13");
 o modo *novo* (`channel="chromium"`) com identidade de Chrome comum funciona.
 O fast-flights continua sendo usado só para montar o link da busca.
 
-## Onde roda: no Mac do Alberto (não no GitHub Actions)
-Testado em 16/11/2026: dos servidores do GitHub o Google não entrega os voos
-(0/4 invisível, 2/4 visível com xvfb). Da internet de casa: 8/8.
-Por isso a rodada diária é um agendamento do macOS (LaunchAgent), às 9h.
-Se o Mac estiver dormindo às 9h, roda quando ele acordar.
+## Onde roda (desde 30/11/2026): GitHub todo dia + Mac como reforço
+**GitHub Actions** (`.github/workflows/coleta.yml`, 8h de Fortaleza, repositório público = minutos grátis):
+1. `lotes`: 26 servidores, 4 buscas cada (`--so-faltantes --lote K/26`). O Google recusa parte das buscas
+   vindas do GitHub (testes: ~50% por passada), então…
+2. `repescagem`: 13 servidores novos tentam só o que faltou (`--so-faltantes --lote K/13`).
+3. `final`: `--finalizar` lê o que foi gravado hoje, busca ida+volta das 3 mais baratas, calcula alertas,
+   atualiza a aba oculta `_Ultima` (lida pelo bot) e manda o resumo.
+Teste sem gravar: rodar o workflow manualmente com "teste" marcado.
 
-- Script: `run.sh` (carrega `.env`, roda 1×/dia, log em `logs/rodada-AAAA-MM-DD.log`)
-- Agendador: `deploy/com.alberto.islandia-flight-monitor.plist` → copiado para `~/Library/LaunchAgents/`
-- Chaves: `.env` e `service-account.json` só no Mac (fora do git, permissão 600)
-- Rodar na hora: `./run.sh --forcar`
+**Mac (reforço, opcional)**: LaunchAgent 11h/15h/19h roda `run.sh` → `--so-faltantes`: completa o que o
+GitHub não conseguiu e manda uma "Atualização de hoje". Se o Mac estiver fechado, nada muda.
+- Trava de 90 min por rodada, timeout de 60 s na planilha, rodada pendurada é encerrada, `caffeinate -i`.
 - Desligar: `launchctl bootout gui/$(id -u)/com.alberto.islandia-flight-monitor`
-- O workflow `diagnostico.yml` (só busca, sem planilha) fica para testar de novo o GitHub no futuro.
+
+**Vigia** (`vigia.yml`, 21h): avisa no grupo se o dia ficou com menos de 50 preços.
 
 ## Rodar localmente (desenvolvimento)
 ```bash

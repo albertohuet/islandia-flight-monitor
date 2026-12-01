@@ -11,12 +11,12 @@
   </array>
   <key>WorkingDirectory</key>
   <string>/Users/albertohuet/islandia-flight-monitor</string>
-  <!-- 9h; se falhar ou for interrompida, tenta de novo 13h e 19h (run.sh pula se o dia já foi feito).
+  <!-- Reforço: 11h, 15h e 19h, só o que o GitHub não conseguiu (run.sh pula se o dia já foi feito).
        Se o Mac estiver dormindo no horário, roda quando acordar. -->
   <key>StartCalendarInterval</key>
   <array>
-    <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>0</integer></dict>
   </array>
   <key>StandardOutPath</key>

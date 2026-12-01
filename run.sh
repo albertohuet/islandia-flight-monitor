@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rodada diária do monitor (agendador do macOS: 9h, 13h e 19h; só roda 1x por dia com sucesso).
+# REFORÇO no Mac (11h, 15h, 19h): a coleta principal roda no GitHub às 8h; aqui só completa o que faltou.
 # Uso manual: ./run.sh [--forcar] [argumentos do monitor.run]
 cd "$(dirname "$0")"
 set -a; source .env; set +a
@@ -22,7 +22,7 @@ elif [ "$#" -eq 0 ] && [ "$(cat "$MARCA" 2>/dev/null)" = "$HOJE" ]; then
 fi
 echo "=== $(date '+%F %T') início $*" >> "$LOG"
 # caffeinate -i: o Mac não dorme por inatividade enquanto a coleta roda
-caffeinate -i .venv/bin/python -m monitor.run "$@" >> "$LOG" 2>&1
+caffeinate -i .venv/bin/python -m monitor.run --so-faltantes "$@" >> "$LOG" 2>&1
 STATUS=$?
 echo "=== $(date '+%F %T') fim (status $STATUS)" >> "$LOG"
 # só marca o dia como feito se a rodada terminou (0 = ok, 1 = rodou mas sem preços)
