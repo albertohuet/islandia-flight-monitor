@@ -7,3 +7,4 @@ service-account*.json
 .env
 logs/
 .webhook_secret
+bot/.wrangler/
